@@ -1,0 +1,7 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="LAMSms Full Stack (Root)" type="CompoundRunConfigurationType">
+    <toRun name="LAMSms Backend (Root)" type="Application" />
+    <toRun name="LAMSms Frontend (Root)" type="js.build_tools.npm" />
+    <method v="2" />
+  </configuration>
+</component>
