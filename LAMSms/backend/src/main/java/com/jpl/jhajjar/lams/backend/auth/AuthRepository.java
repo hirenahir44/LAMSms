@@ -66,7 +66,11 @@ public class AuthRepository {
                 INSERT INTO lams_auth.accounts
                     (user_id, first_name, last_name, email, mobile_number, employee_code,
                      password_hash, account_status, email_verified, created_at, updated_at)
+                /* EMAIL VERIFICATION DISABLED: keep this account active immediately.
+                   Future re-enable by restoring PENDING_VERIFICATION and email_verified = 0.
                 VALUES (?, ?, ?, ?, ?, NULL, ?, 'PENDING_VERIFICATION', 0,
+                        SYSUTCDATETIME(), SYSUTCDATETIME()) */
+                VALUES (?, ?, ?, ?, ?, NULL, ?, 'ACTIVE', 1,
                         SYSUTCDATETIME(), SYSUTCDATETIME())
                 """, userId, firstName, lastName, email, mobileNumber, passwordHash);
         jdbc.update("INSERT INTO lams_auth.user_roles (user_id, role_code) VALUES (?, 'ROLE_USER')", userId);

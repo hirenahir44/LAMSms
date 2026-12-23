@@ -6,7 +6,8 @@ import { HomeComponent } from './home.component';
 import { LoginComponent } from './login.component';
 import { WorkflowPlaceholderComponent } from './workflow-placeholder.component';
 import { RegisterComponent } from './register.component';
-import { VerifyEmailComponent } from './verify-email.component';
+// EMAIL VERIFICATION DISABLED - import retained for future use.
+// import { VerifyEmailComponent } from './verify-email.component';
 import { PasswordResetComponent } from './password-reset.component';
 
 const authGuard: CanActivateFn = () => {
@@ -28,11 +29,12 @@ export const routes: Routes = [
     title: 'Create account | LAMS',
     component: RegisterComponent
   },
-  {
-    path: 'verify-email',
-    title: 'Verify email | LAMS',
-    component: VerifyEmailComponent
-  },
+  // EMAIL VERIFICATION DISABLED - route retained for future use.
+  // {
+  //   path: 'verify-email',
+  //   title: 'Verify email | LAMS',
+  //   component: VerifyEmailComponent
+  // },
   {
     path: 'forgot-password',
     title: 'Reset password | LAMS',

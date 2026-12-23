@@ -86,7 +86,9 @@ export class RegisterComponent {
     }).subscribe({
       next: () => {
         this.submitted.set(true);
-        this.message.set('If the address can be registered, check your inbox for an email verification link.');
+        this.message.set('Account created successfully. You can now sign in.');
+        // EMAIL VERIFICATION DISABLED: future UI message:
+        // 'If the address can be registered, check your inbox for an email verification link.';
       },
       error: () => {
         this.error.set('Unable to create the account. Please try again later.');

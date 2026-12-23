@@ -116,6 +116,7 @@ public class AuthController {
         }
     }
 
+    /* EMAIL VERIFICATION DISABLED - retained for future use.
     @PostMapping("/verify-email")
     @Operation(summary = "Verify email address")
     public ResponseEntity<Void> verifyEmail(@Valid @RequestBody TokenRequest request) {
@@ -133,6 +134,7 @@ public class AuthController {
         service().requestVerification(request.email());
         return ResponseEntity.accepted().build();
     }
+    */
 
     @PostMapping("/password-reset-requests")
     @Operation(summary = "Request password reset")

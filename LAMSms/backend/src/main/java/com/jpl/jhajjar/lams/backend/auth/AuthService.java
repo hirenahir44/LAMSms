@@ -55,8 +55,10 @@ public class AuthService {
         } catch (DuplicateKeyException exception) {
             return;
         }
-        String token = createActionToken(account.id(), "VERIFY_EMAIL");
-        emailService.sendVerification(account.email(), token);
+        // EMAIL VERIFICATION DISABLED FOR SIMPLE REGISTRATION.
+        // Future implementation: uncomment the lines below to send verification.
+        // String token = createActionToken(account.id(), "VERIFY_EMAIL");
+        // emailService.sendVerification(account.email(), token);
     }
 
     @Transactional(noRollbackFor = BadCredentialsException.class)
@@ -73,7 +75,8 @@ public class AuthService {
                 request.password(), account == null ? null : account.passwordHash());
         if (!passwordMatches || account == null || !account.canAuthenticate(Instant.now())) {
             String reason = account == null ? "UNKNOWN_ACCOUNT"
-                    : !account.emailVerified() ? "EMAIL_UNVERIFIED"
+                    // EMAIL VERIFICATION DISABLED: email_verified no longer blocks login.
+                    // Future re-enable by restoring: !account.emailVerified() ? "EMAIL_UNVERIFIED" :
                     : !account.status().equals("ACTIVE") ? "ACCOUNT_UNAVAILABLE"
                     : "INVALID_PASSWORD";
             repository.recordLoginAttempt(account == null ? null : account.id(),
@@ -131,6 +134,7 @@ public class AuthService {
         }
     }
 
+    /* EMAIL VERIFICATION DISABLED - retained for future use.
     @Transactional
     public void verifyEmail(String token) {
         UUID userId = consumeActionToken(token, "VERIFY_EMAIL");
@@ -139,6 +143,7 @@ public class AuthService {
         }
         repository.recordActivity(userId, "EMAIL_VERIFIED", "Email address verified", null, null);
     }
+    */
 
     @Transactional
     public void requestPasswordReset(String email) {
@@ -158,6 +163,7 @@ public class AuthService {
         }
     }
 
+    /* EMAIL VERIFICATION DISABLED - retained for future use.
     @Transactional
     public void requestVerification(String email) {
         UserAccount account = repository.findByEmail(normalizeEmail(email));
@@ -166,6 +172,7 @@ public class AuthService {
                     account.email(), createActionToken(account.id(), "VERIFY_EMAIL"));
         }
     }
+    */
 
     public AuthenticatedUser currentUser(UUID userId) {
         UserAccount current = findAccountWithExpiredLockReleased(userId);

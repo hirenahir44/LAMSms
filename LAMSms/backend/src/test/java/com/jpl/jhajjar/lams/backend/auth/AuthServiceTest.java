@@ -35,10 +35,10 @@ class AuthServiceTest {
     }
 
     @Test
-    void registrationCreatesPendingEmailVerifiedAccountAndSendsVerification() {
-        UserAccount pending = account(UUID.randomUUID(), null, "PENDING_VERIFICATION", false);
+    void registrationCreatesActiveAccountWithoutEmailVerification() {
+        UserAccount active = account(UUID.randomUUID(), null, "ACTIVE", true);
         when(repository.register(any(UUID.class), eq("Ada"), eq("Lovelace"), eq("ada@example.test"),
-                eq("+15555550100"), eq("bcrypt-hash"))).thenReturn(pending);
+                eq("+15555550100"), eq("bcrypt-hash"))).thenReturn(active);
         when(passwordHasher.hash("Secure-Pass1!")).thenReturn("bcrypt-hash");
 
         service.register(new RegisterRequest(
@@ -46,8 +46,8 @@ class AuthServiceTest {
 
         verify(repository).register(any(UUID.class), eq("Ada"), eq("Lovelace"), eq("ada@example.test"),
                 eq("+15555550100"), eq("bcrypt-hash"));
-        verify(repository).addActionToken(eq(pending.id()), eq("VERIFY_EMAIL"), anyString(), any(Instant.class));
-        verify(emailService).sendVerification(eq("ada@example.test"), anyString());
+        verify(repository, never()).addActionToken(eq(active.id()), eq("VERIFY_EMAIL"), anyString(), any(Instant.class));
+        verify(emailService, never()).sendVerification(eq("ada@example.test"), anyString());
     }
 
     @Test
@@ -83,7 +83,7 @@ class AuthServiceTest {
     }
 
     @Test
-    void loginRejectsUnverifiedAccountAndRecordsFailure() {
+    void loginRejectsInactiveAccountAndRecordsFailure() {
         UserAccount pending = account(UUID.randomUUID(), null, "PENDING_VERIFICATION", false);
         when(repository.findByEmail("ada@example.test")).thenReturn(pending);
         when(passwordHasher.matches("Secure-Pass1!", "password-hash")).thenReturn(true);
@@ -93,7 +93,7 @@ class AuthServiceTest {
                 .isInstanceOf(BadCredentialsException.class);
 
         verify(repository).recordLoginAttempt(
-                eq(pending.id()), anyString(), eq(false), eq("EMAIL_UNVERIFIED"), eq("127.0.0.1"), eq("test-agent"));
+                eq(pending.id()), anyString(), eq(false), eq("ACCOUNT_UNAVAILABLE"), eq("127.0.0.1"), eq("test-agent"));
         verify(repository, never()).recordFailedLogin(any(), any(Integer.class), any(Integer.class));
     }
 
@@ -188,6 +188,7 @@ class AuthServiceTest {
         verify(repository).consumeActionToken(anyString(), eq("PASSWORD_RESET"));
     }
 
+    /* EMAIL VERIFICATION DISABLED - retained test for future use.
     @Test
     void emailVerificationConsumesOneTimeTokenAndActivatesAccount() {
         UUID userId = UUID.randomUUID();
@@ -200,6 +201,7 @@ class AuthServiceTest {
         verify(repository).verifyEmail(userId);
         verify(repository).recordActivity(userId, "EMAIL_VERIFIED", "Email address verified", null, null);
     }
+    */
 
     @Test
     void employeeLinkingDelegatesToAdminControlledRepositoryOperation() {

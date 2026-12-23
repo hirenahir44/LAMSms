@@ -24,7 +24,8 @@ record UserAccount(
 
     boolean canAuthenticate(Instant now) {
         return "ACTIVE".equals(status)
-                && emailVerified
+                // EMAIL VERIFICATION DISABLED: email_verified is no longer required for login.
+                // Future re-enable by adding && emailVerified here.
                 && (lockedUntil == null || !lockedUntil.isAfter(now));
     }
 }
