@@ -3,6 +3,11 @@
     <option name="MAIN_CLASS_NAME" value="com.jpl.jhajjar.lams.backend.LamsBackendApplication" />
     <module name="lams-backend" />
     <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$/backend" />
+    <envs>
+      <env name="DB_URL" value="jdbc:sqlserver://DESKTOP-F6OSCG5\\SQLEXPRESS2016;databaseName=LAMS_Demo;integratedSecurity=true;encrypt=true;trustServerCertificate=true" />
+      <env name="LAMS_FLYWAY_ENABLED" value="true" />
+      <env name="LAMS_AUTH_REFRESH_COOKIE_SECURE" value="false" />
+    </envs>
     <method v="2">
       <option name="Make" enabled="true" />
     </method>

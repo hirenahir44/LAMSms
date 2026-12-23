@@ -15,6 +15,7 @@ import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -102,6 +103,7 @@ public class AuthController {
     }
 
     @GetMapping("/me")
+    @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Get current account", security = @SecurityRequirement(name = "bearerAuth"))
     public AuthenticatedUser me(@AuthenticationPrincipal Jwt jwt) {
         if (jwt == null) {
@@ -151,6 +153,7 @@ public class AuthController {
     }
 
     @PostMapping("/password-changes")
+    @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Change password", security = @SecurityRequirement(name = "bearerAuth"))
     public ResponseEntity<Void> changePassword(
             @Valid @RequestBody PasswordChangeRequest request,
