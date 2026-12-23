@@ -7,6 +7,7 @@ import { LoginComponent } from './login.component';
 import { WorkflowPlaceholderComponent } from './workflow-placeholder.component';
 import { RegisterComponent } from './register.component';
 import { VerifyEmailComponent } from './verify-email.component';
+import { PasswordResetComponent } from './password-reset.component';
 
 const authGuard: CanActivateFn = () => {
   const auth = inject(AuthService);
@@ -31,6 +32,18 @@ export const routes: Routes = [
     path: 'verify-email',
     title: 'Verify email | LAMS',
     component: VerifyEmailComponent
+  },
+  {
+    path: 'forgot-password',
+    title: 'Reset password | LAMS',
+    component: PasswordResetComponent,
+    data: { mode: 'request' }
+  },
+  {
+    path: 'reset-password',
+    title: 'Choose a new password | LAMS',
+    component: PasswordResetComponent,
+    data: { mode: 'reset' }
   },
   {
     path: '',

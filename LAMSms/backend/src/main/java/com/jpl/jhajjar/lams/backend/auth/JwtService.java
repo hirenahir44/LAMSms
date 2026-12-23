@@ -1,6 +1,7 @@
 package com.jpl.jhajjar.lams.backend.auth;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
@@ -43,6 +44,7 @@ public class JwtService {
         Instant now = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(issuer)
+                .audience(List.of("lamsms-api"))
                 .subject(user.id().toString())
                 .issuedAt(now)
                 .expiresAt(now.plusSeconds(expiresInSeconds()))

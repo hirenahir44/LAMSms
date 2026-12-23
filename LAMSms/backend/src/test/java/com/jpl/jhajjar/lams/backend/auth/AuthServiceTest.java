@@ -16,9 +16,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.BadCredentialsException;
-import org.springframework.web.server.ResponseStatusException;
 
 class AuthServiceTest {
     private AuthRepository repository;
@@ -53,15 +51,16 @@ class AuthServiceTest {
     }
 
     @Test
-    void registrationReturnsConflictForDuplicateEmail() {
+    void registrationDoesNotDiscloseWhetherEmailAlreadyExists() {
         when(passwordHasher.hash("Secure-Pass1!")).thenReturn("bcrypt-hash");
         when(repository.register(any(), anyString(), anyString(), anyString(), any(), anyString()))
                 .thenThrow(new DuplicateKeyException("duplicate"));
 
-        assertThatThrownBy(() -> service.register(new RegisterRequest(
-                "Ada", "Lovelace", "ada@example.test", null, "Secure-Pass1!")))
-                .isInstanceOfSatisfying(ResponseStatusException.class,
-                        exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+        service.register(new RegisterRequest(
+                "Ada", "Lovelace", "ada@example.test", null, "Secure-Pass1!"));
+
+        verify(repository, never()).addActionToken(any(), anyString(), anyString(), any(Instant.class));
+        verify(emailService, never()).sendVerification(anyString(), anyString());
     }
 
     @Test
@@ -99,6 +98,57 @@ class AuthServiceTest {
     }
 
     @Test
+    void loginRecordsFailureAndAppliesConfiguredLockoutForActiveAccount() {
+        UserAccount active = account(UUID.randomUUID(), null, "ACTIVE", true);
+        when(repository.findByEmail("ada@example.test")).thenReturn(active);
+        when(passwordHasher.matches("wrong-password", "password-hash")).thenReturn(false);
+
+        assertThatThrownBy(() -> service.login(
+                new LoginRequest("ada@example.test", "wrong-password"), "127.0.0.1", "test-agent"))
+                .isInstanceOf(BadCredentialsException.class)
+                .hasMessage("Invalid email or password");
+
+        verify(repository).recordFailedLogin(active.id(), 5, 15);
+        verify(repository).recordActivity(active.id(), "LOGIN_FAILED", "INVALID_PASSWORD",
+                "127.0.0.1", "test-agent");
+    }
+
+    @Test
+    void loginRejectsInactiveAndLockedAccounts() {
+        UserAccount locked = account(UUID.randomUUID(), null, "LOCKED", true);
+        when(repository.findByEmail("ada@example.test")).thenReturn(locked);
+        when(passwordHasher.matches("Secure-Pass1!", "password-hash")).thenReturn(true);
+
+        assertThatThrownBy(() -> service.login(
+                new LoginRequest("ada@example.test", "Secure-Pass1!"), "127.0.0.1", "test-agent"))
+                .isInstanceOf(BadCredentialsException.class);
+
+        verify(repository, never()).recordSuccessfulLogin(any(), anyString(), anyString(), anyString());
+        verify(repository, never()).insertRefreshToken(anyString(), any(), any(), any());
+    }
+
+    @Test
+    void refreshRotatesTokenWithinTheSameFamily() {
+        UUID userId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
+        UserAccount active = account(userId, null, "ACTIVE", true);
+        AuthRepository.RefreshToken oldToken = new AuthRepository.RefreshToken(
+                userId, familyId, Instant.now().plusSeconds(120), false);
+        when(repository.findRefreshToken(anyString())).thenReturn(oldToken);
+        when(repository.revokeRefreshToken(anyString())).thenReturn(true);
+        when(repository.findById(userId)).thenReturn(active);
+        when(jwtService.isConfigured()).thenReturn(true);
+        when(jwtService.issue(active.authenticatedUser())).thenReturn("rotated-jwt");
+        when(jwtService.expiresInSeconds()).thenReturn(900L);
+
+        IssuedTokens issued = service.refresh("original-refresh-token");
+
+        assertThat(issued.response().accessToken()).isEqualTo("rotated-jwt");
+        assertThat(issued.refreshToken()).isNotBlank().isNotEqualTo("original-refresh-token");
+        verify(repository).insertRefreshToken(anyString(), eq(userId), eq(familyId), any(Instant.class));
+    }
+
+    @Test
     void refreshReuseRevokesTheWholeTokenFamily() {
         UUID familyId = UUID.randomUUID();
         AuthRepository.RefreshToken revoked = new AuthRepository.RefreshToken(
@@ -110,6 +160,82 @@ class AuthServiceTest {
 
         verify(repository).revokeRefreshFamily(familyId);
         verify(repository, never()).insertRefreshToken(anyString(), any(), any(), any());
+    }
+
+    @Test
+    void logoutRevokesThePresentedRefreshToken() {
+        UUID userId = UUID.randomUUID();
+        when(repository.findRefreshToken(anyString())).thenReturn(new AuthRepository.RefreshToken(
+                userId, UUID.randomUUID(), Instant.now().plusSeconds(120), false));
+
+        service.logout("refresh-token", null);
+
+        verify(repository).revokeRefreshToken(anyString());
+        verify(repository).recordActivity(userId, "LOGOUT", "Refresh token revoked", null, null);
+    }
+
+    @Test
+    void passwordResetConsumesTokenAndRevokesExistingRefreshTokens() {
+        UUID userId = UUID.randomUUID();
+        when(repository.findUsableActionToken(anyString(), eq("PASSWORD_RESET"))).thenReturn(userId);
+        when(repository.consumeActionToken(anyString(), eq("PASSWORD_RESET"))).thenReturn(true);
+        when(passwordHasher.hash("Secure-New1!Password")).thenReturn("new-password-hash");
+        when(repository.replacePassword(userId, "new-password-hash")).thenReturn(true);
+
+        service.resetPassword(new PasswordTokenRequest("one-time-token", "Secure-New1!Password"));
+
+        verify(repository).replacePassword(userId, "new-password-hash");
+        verify(repository).consumeActionToken(anyString(), eq("PASSWORD_RESET"));
+    }
+
+    @Test
+    void emailVerificationConsumesOneTimeTokenAndActivatesAccount() {
+        UUID userId = UUID.randomUUID();
+        when(repository.findUsableActionToken(anyString(), eq("VERIFY_EMAIL"))).thenReturn(userId);
+        when(repository.consumeActionToken(anyString(), eq("VERIFY_EMAIL"))).thenReturn(true);
+        when(repository.verifyEmail(userId)).thenReturn(true);
+
+        service.verifyEmail("verification-token");
+
+        verify(repository).verifyEmail(userId);
+        verify(repository).recordActivity(userId, "EMAIL_VERIFIED", "Email address verified", null, null);
+    }
+
+    @Test
+    void employeeLinkingDelegatesToAdminControlledRepositoryOperation() {
+        UUID userId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        when(repository.linkEmployee(userId, 4321, adminId)).thenReturn(true);
+
+        service.linkEmployee(userId, 4321, adminId);
+
+        verify(repository).linkEmployee(userId, 4321, adminId);
+    }
+
+    @Test
+    void changingPasswordRequiresCurrentPasswordAndRevokesRefreshTokens() {
+        UUID userId = UUID.randomUUID();
+        UserAccount active = account(userId, 4321, "ACTIVE", true);
+        when(repository.findById(userId)).thenReturn(active);
+        when(passwordHasher.matches("Current-Pass1!", "password-hash")).thenReturn(true);
+        when(passwordHasher.hash("Secure-New1!Password")).thenReturn("new-password-hash");
+        when(repository.changePassword(userId, "new-password-hash")).thenReturn(true);
+
+        service.changePassword(userId,
+                new PasswordChangeRequest("Current-Pass1!", "Secure-New1!Password"));
+
+        verify(repository).changePassword(userId, "new-password-hash");
+    }
+
+    @Test
+    void adminStatusChangeIsPersistedAndAuditedByRepository() {
+        UUID userId = UUID.randomUUID();
+        UUID adminId = UUID.randomUUID();
+        when(repository.setAccountStatus(userId, "INACTIVE", adminId)).thenReturn(true);
+
+        service.setAccountStatus(userId, "INACTIVE", adminId);
+
+        verify(repository).setAccountStatus(userId, "INACTIVE", adminId);
     }
 
     private static UserAccount account(UUID id, Integer employeeCode, String status, boolean verified) {

@@ -31,6 +31,7 @@ import { AuthService } from './auth.service';
             {{ submitting() ? 'Signing in…' : 'Sign in' }}
           </button>
         </form>
+        <p class="register-link"><a routerLink="/forgot-password">Forgot your password?</a></p>
         <p class="register-link">Need an account? <a routerLink="/register">Create one</a></p>
       </section>
     </main>

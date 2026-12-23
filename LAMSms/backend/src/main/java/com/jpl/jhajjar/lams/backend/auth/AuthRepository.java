@@ -81,6 +81,13 @@ public class AuthRepository {
                 """, tokenHash, userId, purpose, Timestamp.from(expiresAt));
     }
 
+    public void consumeOutstandingActionTokens(UUID userId, String purpose) {
+        jdbc.update("""
+                UPDATE lams_auth.action_tokens SET consumed_at = SYSUTCDATETIME()
+                WHERE user_id = ? AND purpose = ? AND consumed_at IS NULL
+                """, userId, purpose);
+    }
+
     public UUID findUsableActionToken(String tokenHash, String purpose) {
         List<UUID> ids = jdbc.query("""
                 SELECT user_id FROM lams_auth.action_tokens
@@ -117,6 +124,20 @@ public class AuthRepository {
         if (updated == 1) {
             revokeAllRefreshTokens(userId);
             recordActivity(userId, "PASSWORD_RESET", "Password reset", null, null);
+        }
+        return updated == 1;
+    }
+
+    public boolean changePassword(UUID userId, String passwordHash) {
+        int updated = jdbc.update("""
+                UPDATE lams_auth.accounts
+                SET password_hash = ?, failed_login_attempts = 0, locked_until = NULL,
+                    updated_at = SYSUTCDATETIME()
+                WHERE user_id = ? AND account_status = 'ACTIVE' AND email_verified = 1
+                """, passwordHash, userId);
+        if (updated == 1) {
+            revokeAllRefreshTokens(userId);
+            recordActivity(userId, "PASSWORD_CHANGED", "Password changed", null, null);
         }
         return updated == 1;
     }
@@ -226,6 +247,30 @@ public class AuthRepository {
                 null, null);
         if (performedBy != null) {
             recordActivity(performedBy, "EMPLOYEE_LINKED_BY_ADMIN", "Linked employee account " + userId,
+                    null, null);
+        }
+        return true;
+    }
+
+    public boolean setAccountStatus(UUID userId, String status, UUID performedBy) {
+        int updated = jdbc.update("""
+                UPDATE lams_auth.accounts
+                SET account_status = ?,
+                    failed_login_attempts = CASE WHEN ? = 'ACTIVE' THEN 0 ELSE failed_login_attempts END,
+                    locked_until = NULL,
+                    updated_at = SYSUTCDATETIME()
+                WHERE user_id = ? AND email_verified = 1
+                """, status, status, userId);
+        if (updated != 1) {
+            return false;
+        }
+        if (!"ACTIVE".equals(status)) {
+            revokeAllRefreshTokens(userId);
+        }
+        String activity = "ACTIVE".equals(status) ? "ACCOUNT_ACTIVATED" : "ACCOUNT_DEACTIVATED";
+        recordActivity(userId, activity, "Account status changed to " + status, null, null);
+        if (performedBy != null && !performedBy.equals(userId)) {
+            recordActivity(performedBy, "ACCOUNT_STATUS_CHANGED", "Changed account status for " + userId,
                     null, null);
         }
         return true;

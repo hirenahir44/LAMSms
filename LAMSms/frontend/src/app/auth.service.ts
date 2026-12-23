@@ -54,6 +54,18 @@ export class AuthService {
     return this.http.post<void>(`${environment.apiBaseUrl}/auth/verify-email`, { token });
   }
 
+  requestPasswordReset(email: string): Observable<void> {
+    return this.http.post<void>(
+      `${environment.apiBaseUrl}/auth/password-reset-requests`, { email }
+    );
+  }
+
+  resetPassword(token: string, password: string): Observable<void> {
+    return this.http.post<void>(
+      `${environment.apiBaseUrl}/auth/password-resets`, { token, password }
+    );
+  }
+
   refreshAccessToken(): Observable<AuthTokenResponse> {
     if (!this.refreshRequest) {
       this.refreshRequest = this.http.post<AuthTokenResponse>(

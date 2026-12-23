@@ -4,6 +4,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.time.Duration;
 import java.util.UUID;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
@@ -23,6 +26,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/v1/auth")
+@Tag(name = "Authentication", description = "Registration, email verification, login, token refresh, and account recovery")
 public class AuthController {
     private static final String REFRESH_COOKIE = "LAMSms_REFRESH";
     private static final String REFRESH_COOKIE_PATH = "/api/v1/auth";
@@ -30,23 +34,28 @@ public class AuthController {
     private final ObjectProvider<AuthService> serviceProvider;
     private final long refreshTokenDays;
     private final boolean secureCookie;
+    private final String allowedOrigin;
 
     public AuthController(
             ObjectProvider<AuthService> serviceProvider,
             @Value("${lams.auth.refresh-token-days:30}") long refreshTokenDays,
-            @Value("${lams.auth.refresh-cookie-secure:false}") boolean secureCookie) {
+            @Value("${lams.auth.refresh-cookie-secure:false}") boolean secureCookie,
+            @Value("${lams.cors.angular-origin}") String allowedOrigin) {
         this.serviceProvider = serviceProvider;
         this.refreshTokenDays = refreshTokenDays;
         this.secureCookie = secureCookie;
+        this.allowedOrigin = allowedOrigin;
     }
 
     @PostMapping("/register")
+    @Operation(summary = "Register an account", description = "Creates an unlinked account and sends an email verification link.")
     public ResponseEntity<Void> register(@Valid @RequestBody RegisterRequest request) {
         service().register(request);
         return ResponseEntity.accepted().build();
     }
 
     @PostMapping("/login")
+    @Operation(summary = "Sign in", description = "Returns a short-lived access JWT and sets a rotating HttpOnly refresh cookie.")
     public ResponseEntity<AuthTokenResponse> login(
             @Valid @RequestBody LoginRequest request, HttpServletRequest servletRequest) {
         try {
@@ -61,8 +70,11 @@ public class AuthController {
     }
 
     @PostMapping("/refresh")
+    @Operation(summary = "Refresh access token", description = "Rotates the HttpOnly refresh cookie and issues a new access JWT.")
     public ResponseEntity<AuthTokenResponse> refresh(
-            @CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken) {
+            @CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken,
+            HttpServletRequest request) {
+        requireTrustedOrigin(request);
         try {
             IssuedTokens issued = service().refresh(refreshToken);
             return ResponseEntity.ok()
@@ -74,9 +86,14 @@ public class AuthController {
     }
 
     @PostMapping("/logout")
+    @Operation(summary = "Sign out", description = "Revokes the refresh token and clears its HttpOnly cookie.")
     public ResponseEntity<Void> logout(
             @CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken,
-            @AuthenticationPrincipal Jwt jwt) {
+            @AuthenticationPrincipal Jwt jwt,
+            HttpServletRequest request) {
+        if (refreshToken != null) {
+            requireTrustedOrigin(request);
+        }
         UUID userId = jwt == null ? null : UUID.fromString(jwt.getSubject());
         service().logout(refreshToken, userId);
         return ResponseEntity.noContent()
@@ -85,6 +102,7 @@ public class AuthController {
     }
 
     @GetMapping("/me")
+    @Operation(summary = "Get current account", security = @SecurityRequirement(name = "bearerAuth"))
     public AuthenticatedUser me(@AuthenticationPrincipal Jwt jwt) {
         if (jwt == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
@@ -97,6 +115,7 @@ public class AuthController {
     }
 
     @PostMapping("/verify-email")
+    @Operation(summary = "Verify email address")
     public ResponseEntity<Void> verifyEmail(@Valid @RequestBody TokenRequest request) {
         try {
             service().verifyEmail(request.token());
@@ -107,24 +126,43 @@ public class AuthController {
     }
 
     @PostMapping("/verification-requests")
+    @Operation(summary = "Resend verification email")
     public ResponseEntity<Void> requestVerification(@Valid @RequestBody EmailRequest request) {
         service().requestVerification(request.email());
         return ResponseEntity.accepted().build();
     }
 
     @PostMapping("/password-reset-requests")
+    @Operation(summary = "Request password reset")
     public ResponseEntity<Void> requestPasswordReset(@Valid @RequestBody EmailRequest request) {
         service().requestPasswordReset(request.email());
         return ResponseEntity.accepted().build();
     }
 
     @PostMapping("/password-resets")
+    @Operation(summary = "Set password using reset token")
     public ResponseEntity<Void> resetPassword(@Valid @RequestBody PasswordTokenRequest request) {
         try {
             service().resetPassword(request);
             return ResponseEntity.noContent().build();
         } catch (BadCredentialsException exception) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid or expired reset token");
+        }
+    }
+
+    @PostMapping("/password-changes")
+    @Operation(summary = "Change password", security = @SecurityRequirement(name = "bearerAuth"))
+    public ResponseEntity<Void> changePassword(
+            @Valid @RequestBody PasswordChangeRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        if (jwt == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
+        try {
+            service().changePassword(UUID.fromString(jwt.getSubject()), request);
+            return ResponseEntity.noContent().build();
+        } catch (BadCredentialsException exception) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Current password is incorrect");
         }
     }
 
@@ -146,5 +184,12 @@ public class AuthController {
                 .maxAge(maxAgeDays == 0 ? Duration.ZERO : Duration.ofDays(maxAgeDays))
                 .build()
                 .toString();
+    }
+
+    private void requireTrustedOrigin(HttpServletRequest request) {
+        String origin = request.getHeader("Origin");
+        if (origin != null && !allowedOrigin.equals(origin)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Request origin is not allowed");
+        }
     }
 }

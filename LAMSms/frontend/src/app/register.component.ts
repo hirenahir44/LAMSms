@@ -88,10 +88,8 @@ export class RegisterComponent {
         this.submitted.set(true);
         this.message.set('If the address can be registered, check your inbox for an email verification link.');
       },
-      error: (error: { status?: number }) => {
-        this.error.set(error.status === 409
-          ? 'An account with this email already exists.'
-          : 'Unable to create the account. Please try again later.');
+      error: () => {
+        this.error.set('Unable to create the account. Please try again later.');
         this.submitting.set(false);
       },
       complete: () => this.submitting.set(false)

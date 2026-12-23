@@ -50,7 +50,7 @@
       <div class="topbar-actions">
         <div class="topbar-note"><span class="release-dot"></span> Migration foundation</div>
         @if (auth.user(); as user) {
-          <span class="employee-name">{{ user.employeeName }}</span>
+          <span class="employee-name">{{ user.firstName }} {{ user.lastName }}</span>
         }
         <button type="button" class="logout-button" (click)="logout()">Sign out</button>
       </div>

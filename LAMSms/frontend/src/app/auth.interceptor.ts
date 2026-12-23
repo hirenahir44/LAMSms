@@ -7,8 +7,10 @@ import { AuthService } from './auth.service';
 export const authInterceptor: HttpInterceptorFn = (request, next) => {
   const auth = inject(AuthService);
   const isApiRequest = request.url.startsWith(environment.apiBaseUrl);
-  const isRefreshRequest = request.url.endsWith('/auth/refresh');
-  if (!isApiRequest || isRefreshRequest) {
+  const isPublicAuthRequest = /\/auth\/(login|register|refresh|verify-email|verification-requests|password-reset-requests|password-resets)$/
+    .test(request.url);
+  const isLogoutRequest = request.url.endsWith('/auth/logout');
+  if (!isApiRequest || isPublicAuthRequest) {
     return next(request);
   }
 
@@ -19,7 +21,7 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
 
   return next(authenticatedRequest).pipe(
     catchError((error: unknown) => {
-      if (!(error instanceof HttpErrorResponse) || error.status !== 401 || !token) {
+      if (!(error instanceof HttpErrorResponse) || error.status !== 401 || !token || isLogoutRequest) {
         return throwError(() => error);
       }
 

@@ -11,8 +11,6 @@ public class DataSourceConfiguredCondition implements Condition {
     public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
         Environment environment = context.getEnvironment();
         String url = environment.getProperty("spring.datasource.url");
-        return environment.getProperty("lams.database.enabled", Boolean.class, false)
-                && url != null
-                && !url.isBlank();
+        return url != null && !url.isBlank();
     }
 }

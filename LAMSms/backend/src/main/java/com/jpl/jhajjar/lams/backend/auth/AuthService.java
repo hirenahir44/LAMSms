@@ -53,7 +53,7 @@ public class AuthService {
                             ? null : request.mobileNumber().trim(),
                     passwordHasher.hash(request.password()));
         } catch (DuplicateKeyException exception) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "An account with this email already exists");
+            return;
         }
         String token = createActionToken(account.id(), "VERIFY_EMAIL");
         emailService.sendVerification(account.email(), token);
@@ -108,7 +108,7 @@ public class AuthService {
             repository.revokeRefreshFamily(oldToken.familyId());
             throw new BadCredentialsException("Invalid refresh token");
         }
-        UserAccount account = repository.findById(oldToken.userId());
+        UserAccount account = findAccountWithExpiredLockReleased(oldToken.userId());
         if (account == null || !account.canAuthenticate(Instant.now())) {
             repository.revokeRefreshFamily(oldToken.familyId());
             throw new BadCredentialsException("Invalid refresh token");
@@ -143,7 +143,8 @@ public class AuthService {
     @Transactional
     public void requestPasswordReset(String email) {
         UserAccount account = repository.findByEmail(normalizeEmail(email));
-        if (account != null && account.canAuthenticate(Instant.now())) {
+        if (account != null && account.emailVerified()
+                && ("ACTIVE".equals(account.status()) || "LOCKED".equals(account.status()))) {
             emailService.sendPasswordReset(
                     account.email(), createActionToken(account.id(), "PASSWORD_RESET"));
         }
@@ -167,11 +168,23 @@ public class AuthService {
     }
 
     public AuthenticatedUser currentUser(UUID userId) {
-        UserAccount current = repository.findById(userId);
+        UserAccount current = findAccountWithExpiredLockReleased(userId);
         if (current == null || !current.canAuthenticate(Instant.now())) {
             throw new BadCredentialsException("Account is no longer active");
         }
         return current.authenticatedUser();
+    }
+
+    @Transactional
+    public void changePassword(UUID userId, PasswordChangeRequest request) {
+        UserAccount account = repository.findById(userId);
+        if (account == null || !account.canAuthenticate(Instant.now())
+                || !passwordHasher.matches(request.currentPassword(), account.passwordHash())) {
+            throw new BadCredentialsException("Current password is incorrect");
+        }
+        if (!repository.changePassword(userId, passwordHasher.hash(request.newPassword()))) {
+            throw new BadCredentialsException("Password could not be changed");
+        }
     }
 
     @Transactional
@@ -184,6 +197,13 @@ public class AuthService {
         } catch (DuplicateKeyException exception) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT, "Employee code is already linked to another account");
+        }
+    }
+
+    @Transactional
+    public void setAccountStatus(UUID userId, String status, UUID performedBy) {
+        if (!repository.setAccountStatus(userId, status, performedBy)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Verified account not found");
         }
     }
 
@@ -200,11 +220,22 @@ public class AuthService {
     }
 
     private String createActionToken(UUID userId, String purpose) {
+        repository.consumeOutstandingActionTokens(userId, purpose);
         String token = TokenHasher.createToken();
         repository.addActionToken(
                 userId, purpose, TokenHasher.hash(token),
                 Instant.now().plusSeconds(actionTokenMinutes * 60));
         return token;
+    }
+
+    private UserAccount findAccountWithExpiredLockReleased(UUID userId) {
+        UserAccount account = repository.findById(userId);
+        if (account != null && account.lockedUntil() != null
+                && !account.lockedUntil().isAfter(Instant.now())) {
+            repository.unlockIfExpired(userId);
+            account = repository.findById(userId);
+        }
+        return account;
     }
 
     private IssuedTokens issueTokens(UserAccount account, UUID familyId) {
